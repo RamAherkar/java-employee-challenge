@@ -1,2 +1,25 @@
-spring.application.name: employee-api
-server.port: 8111
+spring:
+  application:
+    name: employee-api
+
+server:
+  port: 8111
+  error:
+    include-message: always
+    include-binding-errors: always
+
+# External API Configuration
+external:
+  api:
+    employee:
+      base-url: http://localhost:8112/api/v1/employee
+      timeout: 5000
+      read-timeout: 10000
+      max-retries: 3
+      retry-delay: 1000
+
+# Logging Configuration
+logging:
+  level:
+    root: INFO
+    com.reliaquest.api: DEBUG

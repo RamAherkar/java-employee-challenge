@@ -1,0 +1,51 @@
+package com.reliaquest.api.config;
+
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestTemplate;
+
+/**
+ * Configuration class for HTTP client beans.
+ * Configures RestTemplate with appropriate timeouts and error handling.
+ */
+@Configuration
+public class RestTemplateConfig {
+
+    @Value("${external.api.employee.timeout:5000}")
+    private int connectionTimeout;
+
+    @Value("${external.api.employee.read-timeout:10000}")
+    private int readTimeout;
+
+    /**
+     * Creates a RestTemplate bean configured for external API calls.
+     * Includes timeout settings and error handling.
+     *
+     * @param builder RestTemplateBuilder provided by Spring Boot
+     * @return Configured RestTemplate instance
+     */
+    @Bean
+    public RestTemplate restTemplate(RestTemplateBuilder builder) {
+        return builder.setConnectTimeout(Duration.ofMillis(connectionTimeout))
+                .setReadTimeout(Duration.ofMillis(readTimeout))
+                .requestFactory(this::clientHttpRequestFactory)
+                .build();
+    }
+
+    /**
+     * Creates a ClientHttpRequestFactory with custom timeout settings.
+     *
+     * @return ClientHttpRequestFactory instance
+     */
+    private ClientHttpRequestFactory clientHttpRequestFactory() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(connectionTimeout);
+        factory.setReadTimeout(readTimeout);
+        return factory;
+    }
+}
