@@ -3,12 +3,13 @@ package com.reliaquest.api.service;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.reliaquest.api.config.ExternalApiConfig;
 import com.reliaquest.api.constants.ErrorCode;
+import com.reliaquest.api.dto.ApiResponse;
 import com.reliaquest.api.dto.CreateEmployeeRequest;
 import com.reliaquest.api.exception.EmployeeNotFoundException;
 import com.reliaquest.api.exception.ExternalApiException;
 import com.reliaquest.api.model.Employee;
-import com.reliaquest.api.repository.EmployeeRepository;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -19,17 +20,28 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("EmployeeService Unit Tests")
 class EmployeeServiceImplTest {
 
     @Mock
-    private EmployeeRepository employeeRepository;
+    private RestTemplate restTemplate;
+
+    @Mock
+    private ExternalApiConfig apiConfig;
 
     @InjectMocks
     private EmployeeServiceImpl employeeService;
 
+    private static final String BASE_URL = "http://localhost:8112/api/v1/employee";
     private Employee employee1;
     private Employee employee2;
     private Employee employee3;
@@ -37,6 +49,10 @@ class EmployeeServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        lenient().when(apiConfig.getMaxRetries()).thenReturn(3);
+        lenient().when(apiConfig.getRetryDelay()).thenReturn(100L);
+
         employee1 = Employee.builder()
                 .id("1")
                 .name("John Doe")
@@ -70,31 +86,48 @@ class EmployeeServiceImplTest {
     @Test
     @DisplayName("getAllEmployees - should return all employees")
     void getAllEmployees_Success() {
-        when(employeeRepository.findAll()).thenReturn(employeeList);
+        ApiResponse<List<Employee>> apiResponse = new ApiResponse<>();
+        apiResponse.setData(employeeList);
+        ResponseEntity<ApiResponse<List<Employee>>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         List<Employee> result = employeeService.getAllEmployees();
 
         assertNotNull(result);
         assertEquals(3, result.size());
-        verify(employeeRepository, times(1)).findAll();
+        verify(restTemplate, times(1))
+                .exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class));
     }
 
     @Test
     @DisplayName("getAllEmployees - should return empty list when no employees")
     void getAllEmployees_Empty() {
-        when(employeeRepository.findAll()).thenReturn(Collections.emptyList());
+        ApiResponse<List<Employee>> apiResponse = new ApiResponse<>();
+        apiResponse.setData(Collections.emptyList());
+        ResponseEntity<ApiResponse<List<Employee>>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         List<Employee> result = employeeService.getAllEmployees();
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
-        verify(employeeRepository, times(1)).findAll();
+        verify(restTemplate, times(1))
+                .exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class));
     }
 
     @Test
     @DisplayName("searchEmployeesByName - should find employees by name substring")
     void searchEmployeesByName_Success() {
-        when(employeeRepository.findAll()).thenReturn(employeeList);
+        ApiResponse<List<Employee>> apiResponse = new ApiResponse<>();
+        apiResponse.setData(employeeList);
+        ResponseEntity<ApiResponse<List<Employee>>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         List<Employee> result = employeeService.searchEmployeesByName("John");
 
@@ -106,7 +139,12 @@ class EmployeeServiceImplTest {
     @Test
     @DisplayName("searchEmployeesByName - should be case insensitive")
     void searchEmployeesByName_CaseInsensitive() {
-        when(employeeRepository.findAll()).thenReturn(employeeList);
+        ApiResponse<List<Employee>> apiResponse = new ApiResponse<>();
+        apiResponse.setData(employeeList);
+        ResponseEntity<ApiResponse<List<Employee>>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         List<Employee> result = employeeService.searchEmployeesByName("JANE");
 
@@ -122,20 +160,28 @@ class EmployeeServiceImplTest {
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
-        verify(employeeRepository, never()).findAll();
+        verify(restTemplate, never())
+                .exchange(anyString(), any(HttpMethod.class), any(), any(ParameterizedTypeReference.class));
     }
 
     @Test
     @DisplayName("getEmployeeById - should return employee when found")
     void getEmployeeById_Success() {
-        when(employeeRepository.findById("1")).thenReturn(employee1);
+        ApiResponse<Employee> apiResponse = new ApiResponse<>();
+        apiResponse.setData(employee1);
+        ResponseEntity<ApiResponse<Employee>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(
+                        eq(BASE_URL + "/1"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         Employee result = employeeService.getEmployeeById("1");
 
         assertNotNull(result);
         assertEquals("1", result.getId());
         assertEquals("John Doe", result.getName());
-        verify(employeeRepository, times(1)).findById("1");
+        verify(restTemplate, times(1))
+                .exchange(eq(BASE_URL + "/1"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class));
     }
 
     @Test
@@ -145,23 +191,34 @@ class EmployeeServiceImplTest {
                 assertThrows(EmployeeNotFoundException.class, () -> employeeService.getEmployeeById(""));
 
         assertTrue(exception.getMessage().contains("Employee ID cannot be empty"));
-        verify(employeeRepository, never()).findById(anyString());
+        verify(restTemplate, never())
+                .exchange(anyString(), any(HttpMethod.class), any(), any(ParameterizedTypeReference.class));
     }
 
     @Test
     @DisplayName("getEmployeeById - should throw exception when employee not found")
     void getEmployeeById_NotFound() {
-        when(employeeRepository.findById("999")).thenReturn(null);
+        when(restTemplate.exchange(
+                        eq(BASE_URL + "/999"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(HttpClientErrorException.create(HttpStatus.NOT_FOUND, "Not Found", null, null, null));
 
-        assertThrows(EmployeeNotFoundException.class, () -> employeeService.getEmployeeById("999"));
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getEmployeeById("999"));
 
-        verify(employeeRepository, times(1)).findById("999");
+        assertEquals(ErrorCode.EMPLOYEE_NOT_FOUND, exception.getErrorCode());
+        verify(restTemplate, times(1))
+                .exchange(eq(BASE_URL + "/999"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class));
     }
 
     @Test
     @DisplayName("getHighestSalary - should return highest salary")
     void getHighestSalary_Success() {
-        when(employeeRepository.findAll()).thenReturn(employeeList);
+        ApiResponse<List<Employee>> apiResponse = new ApiResponse<>();
+        apiResponse.setData(employeeList);
+        ResponseEntity<ApiResponse<List<Employee>>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         Integer result = employeeService.getHighestSalary();
 
@@ -171,16 +228,22 @@ class EmployeeServiceImplTest {
     @Test
     @DisplayName("getHighestSalary - should handle null salaries and empty list")
     void getHighestSalary_NullSalariesAndEmpty() {
-
         Employee employeeWithNullSalary =
                 Employee.builder().id("4").name("Test").age(25).title("Intern").build();
-        when(employeeRepository.findAll()).thenReturn(Arrays.asList(employee1, employeeWithNullSalary));
+        ApiResponse<List<Employee>> apiResponse = new ApiResponse<>();
+        apiResponse.setData(Arrays.asList(employee1, employeeWithNullSalary));
+        ResponseEntity<ApiResponse<List<Employee>>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         Integer result = employeeService.getHighestSalary();
         assertEquals(75000, result);
 
-
-        when(employeeRepository.findAll()).thenReturn(Collections.emptyList());
+        // Test empty list
+        apiResponse.setData(Collections.emptyList());
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
         Integer emptyResult = employeeService.getHighestSalary();
         assertEquals(0, emptyResult);
     }
@@ -188,7 +251,12 @@ class EmployeeServiceImplTest {
     @Test
     @DisplayName("getTopTenHighestEarningEmployeeNames - should return top earners")
     void getTopTenHighestEarningEmployeeNames_Success() {
-        when(employeeRepository.findAll()).thenReturn(employeeList);
+        ApiResponse<List<Employee>> apiResponse = new ApiResponse<>();
+        apiResponse.setData(employeeList);
+        ResponseEntity<ApiResponse<List<Employee>>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         List<String> result = employeeService.getTopTenHighestEarningEmployeeNames();
 
@@ -202,15 +270,21 @@ class EmployeeServiceImplTest {
     @Test
     @DisplayName("getTopTenHighestEarningEmployeeNames - should handle null names/salaries and empty list")
     void getTopTenHighestEarningEmployeeNames_EdgeCases() {
-
         Employee employeeWithNulls = Employee.builder().id("4").age(25).build();
-        when(employeeRepository.findAll()).thenReturn(Arrays.asList(employee1, employeeWithNulls, employee2));
+        ApiResponse<List<Employee>> apiResponse = new ApiResponse<>();
+        apiResponse.setData(Arrays.asList(employee1, employeeWithNulls, employee2));
+        ResponseEntity<ApiResponse<List<Employee>>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         List<String> result = employeeService.getTopTenHighestEarningEmployeeNames();
         assertEquals(2, result.size()); // Only employees with both name and salary
 
-
-        when(employeeRepository.findAll()).thenReturn(Collections.emptyList());
+        // Test empty list
+        apiResponse.setData(Collections.emptyList());
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
         List<String> emptyResult = employeeService.getTopTenHighestEarningEmployeeNames();
         assertTrue(emptyResult.isEmpty());
     }
@@ -235,14 +309,28 @@ class EmployeeServiceImplTest {
                 .email("new@example.com")
                 .build();
 
-        when(employeeRepository.create(request)).thenReturn(createdEmployee);
+        ApiResponse<Employee> apiResponse = new ApiResponse<>();
+        apiResponse.setData(createdEmployee);
+        ResponseEntity<ApiResponse<Employee>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(
+                        eq(BASE_URL),
+                        eq(HttpMethod.POST),
+                        any(HttpEntity.class),
+                        any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         Employee result = employeeService.createEmployee(request);
 
         assertNotNull(result);
         assertEquals("4", result.getId());
         assertEquals("New Employee", result.getName());
-        verify(employeeRepository, times(1)).create(request);
+        verify(restTemplate, times(1))
+                .exchange(
+                        eq(BASE_URL),
+                        eq(HttpMethod.POST),
+                        any(HttpEntity.class),
+                        any(ParameterizedTypeReference.class));
     }
 
     @Test
@@ -253,7 +341,8 @@ class EmployeeServiceImplTest {
 
         assertEquals(ErrorCode.INVALID_INPUT, exception.getErrorCode());
         assertTrue(exception.getMessage().contains("cannot be null"));
-        verify(employeeRepository, never()).create(any());
+        verify(restTemplate, never())
+                .exchange(anyString(), any(HttpMethod.class), any(), any(ParameterizedTypeReference.class));
     }
 
     @Test
@@ -266,26 +355,64 @@ class EmployeeServiceImplTest {
                 .title("Tester")
                 .build();
 
-        when(employeeRepository.create(request)).thenReturn(null);
+        ApiResponse<Employee> apiResponse = new ApiResponse<>();
+        apiResponse.setData(null);
+        ResponseEntity<ApiResponse<Employee>> responseEntity = ResponseEntity.ok(apiResponse);
+
+        when(restTemplate.exchange(
+                        eq(BASE_URL),
+                        eq(HttpMethod.POST),
+                        any(HttpEntity.class),
+                        any(ParameterizedTypeReference.class)))
+                .thenReturn(responseEntity);
 
         ExternalApiException exception =
                 assertThrows(ExternalApiException.class, () -> employeeService.createEmployee(request));
 
         assertEquals(ErrorCode.CREATE_FAILED, exception.getErrorCode());
-        verify(employeeRepository, times(1)).create(request);
+        verify(restTemplate, times(1))
+                .exchange(
+                        eq(BASE_URL),
+                        eq(HttpMethod.POST),
+                        any(HttpEntity.class),
+                        any(ParameterizedTypeReference.class));
     }
 
     @Test
     @DisplayName("deleteEmployeeById - should delete employee successfully")
     void deleteEmployeeById_Success() {
-        when(employeeRepository.findById("1")).thenReturn(employee1);
-        when(employeeRepository.deleteByName("John Doe")).thenReturn(true);
+        // Mock GET call to fetch employee
+        ApiResponse<Employee> getApiResponse = new ApiResponse<>();
+        getApiResponse.setData(employee1);
+        ResponseEntity<ApiResponse<Employee>> getResponseEntity = ResponseEntity.ok(getApiResponse);
+
+        when(restTemplate.exchange(
+                        eq(BASE_URL + "/1"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(getResponseEntity);
+
+        // Mock DELETE call
+        ApiResponse<Boolean> deleteApiResponse = new ApiResponse<>();
+        deleteApiResponse.setData(true);
+        ResponseEntity<ApiResponse<Boolean>> deleteResponseEntity = ResponseEntity.ok(deleteApiResponse);
+
+        when(restTemplate.exchange(
+                        eq(BASE_URL),
+                        eq(HttpMethod.DELETE),
+                        any(HttpEntity.class),
+                        any(ParameterizedTypeReference.class)))
+                .thenReturn(deleteResponseEntity);
 
         String result = employeeService.deleteEmployeeById("1");
 
         assertEquals("John Doe", result);
-        verify(employeeRepository, times(1)).findById("1");
-        verify(employeeRepository, times(1)).deleteByName("John Doe");
+        verify(restTemplate, times(1))
+                .exchange(eq(BASE_URL + "/1"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class));
+        verify(restTemplate, times(1))
+                .exchange(
+                        eq(BASE_URL),
+                        eq(HttpMethod.DELETE),
+                        any(HttpEntity.class),
+                        any(ParameterizedTypeReference.class));
     }
 
     @Test
@@ -295,32 +422,188 @@ class EmployeeServiceImplTest {
                 assertThrows(EmployeeNotFoundException.class, () -> employeeService.deleteEmployeeById(""));
 
         assertTrue(exception.getMessage().contains("Employee ID cannot be empty"));
-        verify(employeeRepository, never()).findById(anyString());
-        verify(employeeRepository, never()).deleteByName(anyString());
+        verify(restTemplate, never())
+                .exchange(anyString(), any(HttpMethod.class), any(), any(ParameterizedTypeReference.class));
     }
 
     @Test
     @DisplayName("deleteEmployeeById - should throw exception when employee not found")
     void deleteEmployeeById_NotFound() {
-        when(employeeRepository.findById("999")).thenReturn(null);
+        when(restTemplate.exchange(
+                        eq(BASE_URL + "/999"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(HttpClientErrorException.create(HttpStatus.NOT_FOUND, "Not Found", null, null, null));
 
-        assertThrows(EmployeeNotFoundException.class, () -> employeeService.deleteEmployeeById("999"));
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.deleteEmployeeById("999"));
 
-        verify(employeeRepository, times(1)).findById("999");
-        verify(employeeRepository, never()).deleteByName(anyString());
+        assertEquals(ErrorCode.EMPLOYEE_NOT_FOUND, exception.getErrorCode());
+        verify(restTemplate, times(1))
+                .exchange(eq(BASE_URL + "/999"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class));
+        verify(restTemplate, never())
+                .exchange(eq(BASE_URL), eq(HttpMethod.DELETE), any(), any(ParameterizedTypeReference.class));
     }
 
     @Test
     @DisplayName("deleteEmployeeById - should throw exception when deletion fails")
     void deleteEmployeeById_DeletionFails() {
-        when(employeeRepository.findById("1")).thenReturn(employee1);
-        when(employeeRepository.deleteByName("John Doe")).thenReturn(false);
+        // Mock GET call
+        ApiResponse<Employee> getApiResponse = new ApiResponse<>();
+        getApiResponse.setData(employee1);
+        ResponseEntity<ApiResponse<Employee>> getResponseEntity = ResponseEntity.ok(getApiResponse);
+
+        when(restTemplate.exchange(
+                        eq(BASE_URL + "/1"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenReturn(getResponseEntity);
+
+        // Mock DELETE call returning false
+        ApiResponse<Boolean> deleteApiResponse = new ApiResponse<>();
+        deleteApiResponse.setData(false);
+        ResponseEntity<ApiResponse<Boolean>> deleteResponseEntity = ResponseEntity.ok(deleteApiResponse);
+
+        when(restTemplate.exchange(
+                        eq(BASE_URL),
+                        eq(HttpMethod.DELETE),
+                        any(HttpEntity.class),
+                        any(ParameterizedTypeReference.class)))
+                .thenReturn(deleteResponseEntity);
 
         ExternalApiException exception =
                 assertThrows(ExternalApiException.class, () -> employeeService.deleteEmployeeById("1"));
 
         assertEquals(ErrorCode.DELETE_FAILED, exception.getErrorCode());
-        verify(employeeRepository, times(1)).findById("1");
-        verify(employeeRepository, times(1)).deleteByName("John Doe");
+        verify(restTemplate, times(1))
+                .exchange(eq(BASE_URL + "/1"), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class));
+        verify(restTemplate, times(1))
+                .exchange(
+                        eq(BASE_URL),
+                        eq(HttpMethod.DELETE),
+                        any(HttpEntity.class),
+                        any(ParameterizedTypeReference.class));
+    }
+
+    @Test
+    @DisplayName("Should handle HTTP 500 server error")
+    void testHttpServerError() {
+        when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        when(apiConfig.getMaxRetries()).thenReturn(0);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(new org.springframework.web.client.HttpServerErrorException(
+                        HttpStatus.INTERNAL_SERVER_ERROR, "Server Error"));
+
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getAllEmployees());
+
+        assertEquals(ErrorCode.EXTERNAL_API_UNAVAILABLE, exception.getErrorCode());
+        assertEquals(500, exception.getHttpStatusCode());
+    }
+
+    @Test
+    @DisplayName("Should handle HTTP 503 service unavailable")
+    void testHttp503ServiceUnavailable() {
+        when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        when(apiConfig.getMaxRetries()).thenReturn(0);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(new org.springframework.web.client.HttpServerErrorException(
+                        HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable"));
+
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getAllEmployees());
+
+        assertEquals(ErrorCode.EXTERNAL_API_UNAVAILABLE, exception.getErrorCode());
+        assertEquals(503, exception.getHttpStatusCode());
+    }
+
+    @Test
+    @DisplayName("Should handle HTTP 502 bad gateway")
+    void testHttp502BadGateway() {
+        when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        when(apiConfig.getMaxRetries()).thenReturn(0);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(new org.springframework.web.client.HttpServerErrorException(
+                        HttpStatus.BAD_GATEWAY, "Bad Gateway"));
+
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getAllEmployees());
+
+        assertEquals(ErrorCode.EXTERNAL_API_UNAVAILABLE, exception.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Should handle HTTP 504 gateway timeout")
+    void testHttp504GatewayTimeout() {
+        when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        when(apiConfig.getMaxRetries()).thenReturn(0);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(new org.springframework.web.client.HttpServerErrorException(
+                        HttpStatus.GATEWAY_TIMEOUT, "Gateway Timeout"));
+
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getAllEmployees());
+
+        assertEquals(ErrorCode.EXTERNAL_API_TIMEOUT, exception.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Should handle HTTP 400 bad request")
+    void testHttp400BadRequest() {
+        when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        when(apiConfig.getMaxRetries()).thenReturn(0);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(new HttpClientErrorException(HttpStatus.BAD_REQUEST, "Bad Request"));
+
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getAllEmployees());
+
+        assertEquals(ErrorCode.EXTERNAL_API_ERROR, exception.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Should handle HTTP 401 unauthorized")
+    void testHttp401Unauthorized() {
+        when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        when(apiConfig.getMaxRetries()).thenReturn(0);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(new HttpClientErrorException(HttpStatus.UNAUTHORIZED, "Unauthorized"));
+
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getAllEmployees());
+
+        assertEquals(ErrorCode.EXTERNAL_API_ERROR, exception.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Should handle HTTP 403 forbidden")
+    void testHttp403Forbidden() {
+        when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        when(apiConfig.getMaxRetries()).thenReturn(0);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(new HttpClientErrorException(HttpStatus.FORBIDDEN, "Forbidden"));
+
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getAllEmployees());
+
+        assertEquals(ErrorCode.EXTERNAL_API_ERROR, exception.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Should handle resource access exception (timeout)")
+    void testResourceAccessException() {
+        when(apiConfig.getBaseUrl()).thenReturn(BASE_URL);
+        when(apiConfig.getMaxRetries()).thenReturn(0);
+
+        when(restTemplate.exchange(eq(BASE_URL), eq(HttpMethod.GET), isNull(), any(ParameterizedTypeReference.class)))
+                .thenThrow(new org.springframework.web.client.ResourceAccessException("Connection timeout"));
+
+        ExternalApiException exception =
+                assertThrows(ExternalApiException.class, () -> employeeService.getAllEmployees());
+
+        assertEquals(ErrorCode.EXTERNAL_API_TIMEOUT, exception.getErrorCode());
     }
 }
